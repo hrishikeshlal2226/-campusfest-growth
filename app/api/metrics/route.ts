@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getKPIs, getFunnel, getCampaignMetrics, projectCash, getWarmColdSplit, getBottleneck, getQualification, getAssumptions, getTargets } from '@/lib/metrics';
+import { getKPIs, getFunnel, getCampaignMetrics, projectCash, getWarmColdSplit, getBottleneck, getQualification, getAssumptions, getTargets, getWeeklyTrend } from '@/lib/metrics';
 
 export async function GET(req: NextRequest) {
   try {
@@ -19,6 +19,7 @@ export async function GET(req: NextRequest) {
       case 'qualification': return NextResponse.json(await getQualification());
       case 'targets': return NextResponse.json(await getTargets());
       case 'assumptions': return NextResponse.json(await getAssumptions());
+      case 'weekly': return NextResponse.json(await getWeeklyTrend());
       default:
         return NextResponse.json({
           kpis: await getKPIs(asOf),

@@ -326,7 +326,7 @@ function evaluateSignal(c: CampaignRow, m: { reply_rate: number; meeting_rate: n
 
 export async function getQualification(): Promise<Record<string, number>> {
   const rows = await dbQuery<{ qualification_status: string; n: number }>(`SELECT qualification_status, COUNT(*) as n FROM brands GROUP BY qualification_status`);
-  return Object.fromEntries(rows.map(r => [r.qualification_status, r.n]));
+  return Object.fromEntries(rows.map(r => [r.qualification_status, Number(r.n)]));
 }
 
 // ---- Warm vs Cold split ----
@@ -449,6 +449,53 @@ export async function getKPIs(asOf?: string) {
     gapProjectedVsBase: targets.cashTargetBase - baseProj.projectedCashCollected,
     gapProjectedVsStretch: targets.cashTargetStretch - stretchProj.projectedCashCollected,
   };
+}
+
+// ---- Weekly trend ----
+
+export async function getWeeklyTrend() {
+  // SQLite doesn't support DATE_TRUNC; use strftime instead
+  const isPostgres = !!(process.env.POSTGRES_URL || process.env.DATABASE_URL?.startsWith('postgres'));
+
+  if (isPostgres) {
+    const rows = await dbQuery<{ week: string; meetings: number; outreach: number; signed_value: number }>(`
+      SELECT
+        TO_CHAR(DATE_TRUNC('week', occurred_at::timestamptz), 'YYYY-MM-DD') as week,
+        COUNT(*) FILTER (WHERE event_type='meeting_held') as meetings,
+        COUNT(*) FILTER (WHERE event_type='outreach_sent') as outreach
+      FROM interactions
+      WHERE occurred_at IS NOT NULL
+      GROUP BY 1 ORDER BY 1
+    `);
+
+    const sigRows = await dbQuery<{ week: string; signed_value: number }>(`
+      SELECT
+        TO_CHAR(DATE_TRUNC('week', stage_updated_at::timestamptz), 'YYYY-MM-DD') as week,
+        COALESCE(SUM(confirmed_value_inr), 0) as signed_value
+      FROM opportunities
+      WHERE stage = 'partner_confirmed' AND stage_updated_at IS NOT NULL
+      GROUP BY 1 ORDER BY 1
+    `);
+
+    const sigMap = Object.fromEntries(sigRows.map(r => [r.week, Number(r.signed_value)]));
+    return rows.map(r => ({
+      week: r.week,
+      meetings: Number(r.meetings),
+      outreach: Number(r.outreach),
+      signed_value: sigMap[r.week] ?? 0,
+    }));
+  } else {
+    const rows = await dbQuery<{ week: string; meetings: number; outreach: number }>(`
+      SELECT
+        strftime('%Y-%m-%d', occurred_at, 'weekday 0', '-6 days') as week,
+        COUNT(CASE WHEN event_type='meeting_held' THEN 1 END) as meetings,
+        COUNT(CASE WHEN event_type='outreach_sent' THEN 1 END) as outreach
+      FROM interactions
+      WHERE occurred_at IS NOT NULL
+      GROUP BY 1 ORDER BY 1
+    `);
+    return rows.map(r => ({ week: r.week, meetings: Number(r.meetings), outreach: Number(r.outreach), signed_value: 0 }));
+  }
 }
 
 // ---- Tasks ----

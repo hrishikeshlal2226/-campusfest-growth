@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, Legend } from 'recharts';
 
 function fmt(n: number) {
   if (n >= 100000) return `₹${(n / 100000).toFixed(1)}L`;
@@ -38,6 +38,13 @@ interface WarmColdSplit {
 
 type Qualification = Record<string, number>;
 
+interface WeeklyTrend {
+  week: string;
+  meetings: number;
+  outreach: number;
+  signed_value: number;
+}
+
 const SIGNAL_STYLES: Record<string, string> = {
   scale: 'bg-green-900/60 text-green-300 border border-green-700',
   change: 'bg-amber-900/60 text-amber-300 border border-amber-700',
@@ -51,6 +58,7 @@ export default function Dashboard() {
   const [bottleneck, setBottleneck] = useState<Bottleneck | null>(null);
   const [qual, setQual] = useState<Qualification>({});
   const [split, setSplit] = useState<WarmColdSplit | null>(null);
+  const [weekly, setWeekly] = useState<WeeklyTrend[]>([]);
   const [asOf, setAsOf] = useState('');
   const [scenario, setScenario] = useState<'base' | 'stretch'>('base');
   const [loading, setLoading] = useState(true);
@@ -59,14 +67,15 @@ export default function Dashboard() {
   const loadData = async () => {
     setLoading(true);
     const qs = asOf ? `&asOf=${asOf}` : '';
-    const [kRes, cRes, bRes, qRes, sRes] = await Promise.all([
+    const [kRes, cRes, bRes, qRes, sRes, wRes] = await Promise.all([
       fetch(`/api/metrics?type=kpis${qs}`).then(r => r.json()),
       fetch('/api/metrics?type=campaigns').then(r => r.json()),
       fetch('/api/metrics?type=bottleneck').then(r => r.json()),
       fetch('/api/metrics?type=qualification').then(r => r.json()),
       fetch('/api/metrics?type=split').then(r => r.json()),
+      fetch('/api/metrics?type=weekly').then(r => r.json()),
     ]);
-    setKpis(kRes); setCampaigns(cRes); setBottleneck(bRes); setQual(qRes); setSplit(sRes);
+    setKpis(kRes); setCampaigns(cRes); setBottleneck(bRes); setQual(qRes); setSplit(sRes); setWeekly(Array.isArray(wRes) ? wRes : []);
     setLoading(false);
   };
 
@@ -327,6 +336,35 @@ export default function Dashboard() {
           </div>
           <div className="text-xs text-gray-600 mt-1">Assumption: collection rate 80% (base) / 90% (stretch) of signed cash [A]</div>
         </div>
+
+        {/* Weekly trend */}
+        {weekly.length > 0 && (
+          <div className="bg-gray-900 rounded-lg p-4 border border-gray-800">
+            <h2 className="text-sm font-semibold text-gray-300 mb-3">Weekly Activity — Meetings &amp; Outreach</h2>
+            <div className="h-52">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={weekly.map(w => ({ ...w, week: w.week.slice(5, 10) }))}>
+                  <XAxis dataKey="week" tick={{ fontSize: 10, fill: '#6b7280' }} interval={1} />
+                  <YAxis yAxisId="left" tick={{ fontSize: 10, fill: '#6b7280' }} />
+                  <YAxis yAxisId="right" orientation="right" tickFormatter={v => `₹${(v/1000).toFixed(0)}k`} tick={{ fontSize: 10, fill: '#6b7280' }} />
+                  <Tooltip
+                    contentStyle={{ background: '#111827', border: '1px solid #374151', fontSize: 11 }}
+                    formatter={(v: unknown, name: unknown) => {
+                      const label = name === 'signed_value' ? 'Signed value' : name === 'meetings' ? 'Meetings' : 'Outreach sent';
+                      const display = name === 'signed_value' ? fmt(Number(v)) : String(v);
+                      return [display, label] as [string, string];
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: 11, color: '#9ca3af' }} />
+                  <Line yAxisId="left" type="monotone" dataKey="meetings" stroke="#6366f1" strokeWidth={2} dot={false} name="Meetings" />
+                  <Line yAxisId="left" type="monotone" dataKey="outreach" stroke="#374151" strokeWidth={1.5} dot={false} name="Outreach sent" strokeDasharray="4 2" />
+                  <Line yAxisId="right" type="monotone" dataKey="signed_value" stroke="#10b981" strokeWidth={2} dot={false} name="signed_value" />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="text-xs text-gray-600 mt-1">Week starting date · right axis = signed value (₹) · left axis = interaction count</div>
+          </div>
+        )}
       </div>
     </Shell>
   );

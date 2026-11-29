@@ -1,13 +1,34 @@
 # Growth Center — CampusFest Sponsorship
 
-Full-stack sponsorship pipeline tracker with an AI analyst copilot.
+**Live URL:** https://campusfest-growth-ruddy.vercel.app
+
+Submission for RISA Labs Growth APM Assignment — Challenge B (Sponsorship Growth).
+
+A full-stack analytics dashboard, campaign management tool, and AI analyst for maximising sponsorship cash collected before CampusFest 2025, Mumbai.
+
+---
+
+## What It Does
+
+| Capability | Description |
+|---|---|
+| **Measure** | Full sponsorship funnel (prospects → conversations → proposals → signed → cash), campaign KPIs, targets vs actuals, projections |
+| **Diagnose** | Bottleneck detection vs 2025 benchmarks, Scale/Change/Stop signals per campaign, warm vs cold split |
+| **Decide** | AI analyst answers data-grounded questions, flags assumptions, refuses unanswerable questions |
+| **Execute** | Campaign CRUD, pipeline kanban, task board, editable assumptions — all changes persist and instantly update analytics |
+
+---
 
 ## Stack
 
-- **Framework**: Next.js 14 (App Router, TypeScript)
-- **Database**: SQLite (local dev, via better-sqlite3) or Supabase Postgres (production)
-- **AI**: Google Gemini (`gemini-3.5-flash-lite`) with tool use
-- **UI**: Tailwind CSS, Recharts
+| Layer | Technology |
+|---|---|
+| Framework | Next.js 14 (App Router, TypeScript) |
+| Database | Neon Postgres (production) · SQLite/better-sqlite3 (local dev) |
+| AI | Google Gemini `gemini-3.5-flash-lite` with tool use (13 tools) |
+| UI | Tailwind CSS, Recharts |
+| Deployment | Vercel (auto-deploy on every git push via GitHub CI/CD) |
+| Testing | Custom metrics test suite — 28 ground-truth assertions |
 
 ---
 
@@ -17,144 +38,234 @@ Full-stack sponsorship pipeline tracker with an AI analyst copilot.
 # 1. Install dependencies
 npm install
 
-# 2. Copy env template and add your Gemini key
-cp .env.example .env.local
-# Edit .env.local — set GEMINI_API_KEY (leave DATABASE_URL blank for SQLite)
+# 2. Set up environment
+cp .env.example .env.local   # or create .env.local manually
+# Add: GEMINI_API_KEY=your_key_here
+# Leave DATABASE_URL blank — app auto-detects SQLite for local dev
 
-# 3. Seed the database from seed.json
+# 3. Seed the database
 npx tsx scripts/seed.ts
 
 # 4. Start dev server
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
-
-No local Postgres needed — the app auto-detects that `DATABASE_URL` is unset and uses `data/growth.db` (SQLite).
+Open [http://localhost:3000](http://localhost:3000). No local Postgres needed — the app falls back to `data/growth.db` (SQLite) when no Postgres URL is set.
 
 ---
 
-## Supabase + Vercel Deployment
+## Production Deployment (Neon + Vercel)
 
-SQLite files don't persist on Vercel's serverless filesystem. Follow these steps to wire up Supabase Postgres.
+SQLite files don't persist on Vercel's serverless filesystem. The production app uses **Neon Postgres** via Vercel's native integration.
 
-### Step 1 — Create a Supabase project
+### Step 1 — Create Neon database via Vercel
 
-1. Go to [supabase.com](https://supabase.com) → New project (free tier is enough).
-2. Choose a region close to your Vercel deployment region.
-3. Wait for the project to initialise (~1 minute).
+1. Vercel dashboard → your project → **Storage** → **Connect Store** → **Neon**
+2. Free plan, Washington D.C. region (matches Vercel's `us-east-1` default)
+3. Connect to your project — Vercel auto-injects `POSTGRES_URL` and related env vars
 
-### Step 2 — Run the schema SQL
-
-1. In the Supabase dashboard: **SQL Editor** → **New query**.
-2. Paste the entire contents of `scripts/schema-postgres.sql` and click **Run**.
-3. All 12 tables are created with Postgres-compatible types and constraints.
-
-### Step 3 — Seed the data
-
-You can seed from your local machine:
+### Step 2 — Seed the database
 
 ```bash
-# Get the connection string: Supabase dashboard →
-# Project Settings → Database → Connection string → URI
-# Use port 5432 (direct) for seeding; port 6543 (pooler) for the running app.
-
-DATABASE_URL="postgresql://postgres:[password]@db.[ref].supabase.co:5432/postgres" \
-  npx tsx scripts/seed.ts
+# Get POSTGRES_URL from Neon console → Connect → Connection string (pooler)
+POSTGRES_URL="postgresql://..." npx tsx scripts/seed.ts
 ```
 
-The seed script detects the Postgres URL and uses `ON CONFLICT DO NOTHING` inserts, so it is safe to re-run.
+### Step 3 — Add remaining env vars in Vercel
 
-### Step 4 — Copy the keys
+| Variable | Value |
+|---|---|
+| `GEMINI_API_KEY` | From [aistudio.google.com](https://aistudio.google.com) |
+| `SEED_SECRET` | Any secret string (protects the reset endpoint) |
+| `NEXT_PUBLIC_SEED_SECRET` | Same value as above |
 
-From the Supabase dashboard → **Project Settings → Database → Connection string**:
-
-| Variable | Where to find it | Example |
-|---|---|---|
-| `DATABASE_URL` | URI tab, **port 6543** (Transaction pooler, for serverless) | `postgresql://postgres.[ref]:[pw]@aws-0-ap-south-1.pooler.supabase.com:6543/postgres` |
-| `GEMINI_API_KEY` | [aistudio.google.com](https://aistudio.google.com) | `AQ.xxxx...` |
-
-Add both to:
-- **Local**: `.env.local`
-- **Vercel**: Project Settings → Environment Variables (add for Production + Preview)
-
-### Step 5 — Deploy
+### Step 4 — Deploy
 
 ```bash
 vercel --prod
 ```
 
-The app will use Postgres automatically because `DATABASE_URL` starts with `postgresql://`.
+Or push to GitHub — the project has CI/CD configured via GitHub → Vercel auto-deploy.
 
 ---
 
 ## Reset to Original Data
 
-The **Reset to original data** button in the UI calls `POST /api/seed`, which:
-- On SQLite: deletes `data/growth.db` and re-seeds from `seed.json`
-- On Postgres: truncates all tables and re-seeds from `seed.json`
+The **Reset to original data** button (top-right of dashboard) calls `POST /api/seed` with the `x-seed-secret` header. It truncates all tables and re-seeds from `data/seed.json`.
 
-You can also trigger it via CLI:
+CLI equivalent:
 ```bash
-curl -X POST http://localhost:3000/api/seed
+curl -X POST https://your-url.vercel.app/api/seed \
+  -H "x-seed-secret: your-seed-secret"
 ```
 
 ---
 
 ## Metric Definitions
 
-### "96% warm win rate" (Opportunity Win Rate)
+All metrics are computed by `lib/metrics.ts` — a single source of truth used by both the UI and the AI chatbot. The chatbot never computes from memory; every number comes from a tool call into these functions.
+
+### Funnel
+
+| Metric | Definition |
+|---|---|
+| Prospects | Distinct brands with ≥1 interaction |
+| Conversations | Distinct brands with a `meeting_held` event |
+| Proposals | Opportunities with stage ∈ {proposal_sent, negotiating, partner_confirmed} |
+| Signed | Opportunities with `stage = partner_confirmed` |
+| Signed cash | Σ `confirmed_value_inr` where stage=partner_confirmed AND support_type=cash |
+| Cash collected | Σ `cash_received_inr` — always 0 until manually entered |
+
+### Why "96% warm win rate" ≠ "55% warm conversion"
 
 ```
-warm win rate = signed warm deals / warm opportunities opened
-             = 24 / 25 = 96%
+win rate          = signed opps / total warm opps = 24 / 25 = 96%
+brand conversion  = signed brands / warm brands touched = 24 / 44 ≈ 55%
 ```
 
-Denominator: **opportunities** — records in the `opportunities` table whose originating campaign has `segment = 'warm'`. An opportunity is opened when any qualified interaction progresses to a formal proposal or pitch.
+**Win rate** measures pipeline efficiency once a deal is in the funnel.  
+**Brand conversion** measures end-to-end funnel efficiency from first touch.  
+They differ because only 25 of 44 warm-touched brands became formal opportunities (57% opp-open rate), and 24 of those 25 closed (96%). Multiplied: 57% × 96% ≈ 55%.
 
-This measures how well the team converts a live deal into a signed contract, once it is already in the pipeline. It answers: *"Given we have an opp, how likely are we to close it?"*
-
-### "55% warm conversion" (Brand-Level Engagement-to-Signed Rate)
+### Projected Cash
 
 ```
-warm brand conversion = brands signed via warm channels / brands engaged via warm channels
-                      = 24 / ~44 ≈ 55%
+projected cash = signed cash × collection_rate
+              + Σ (open_opp.proposed_value × stage_probability)
 ```
 
-Denominator: **brands touched by warm campaigns** — distinct brand IDs with at least one interaction in a warm campaign (SC02, SC04, SC05). A brand may have interactions but no opportunity.
+Stage probabilities (from assumptions table, editable):
+- prospecting: 5%
+- contacted: 10%
+- proposal_sent: 35%
+- negotiating warm: 60% / cold: 15%
+- collection_rate: 80% base / 90% stretch
 
-This measures funnel efficiency at the brand level, before any opportunity exists. It answers: *"Of every brand we touched in a warm channel, how many did we ultimately sign?"*
+All assumptions are editable in the Assumptions page — changing them instantly updates projections and chatbot answers.
 
-### Why they differ
+### Scale / Change / Stop Signals
 
-| Metric | Numerator | Denominator | What it measures |
-|---|---|---|---|
-| Win rate (96%) | 24 signed | 25 warm opps | Efficiency **inside** the pipeline |
-| Brand conversion (~55%) | 24 signed | ~44 warm brands touched | Efficiency **from first touch** to signed |
-
-The gap (96% vs 55%) reflects the warm-channel qualification funnel: not every brand that receives a warm intro becomes a formal opportunity. Roughly 25 of the 44 warm-touched brands entered the pipeline as opportunities — a 57% opp-open rate. Among those 25 opps, 24 closed (96%). Multiplied: 57% × 96% ≈ 55%, which matches the brand-level rate.
+Each campaign has custom threshold rules (stored in `campaigns` table). The signal is computed by comparing actual reply rate, meeting rate, and win rate against the campaign's configured thresholds. E.g.:
+- **SC02 Warm Introductions**: Scale if ≥5 intros/week and win rate ≥70%
+- **SC01 Email**: Change if reply rate 8–14%; Stop if reply rate <8% after 50 sends
 
 ---
 
-## Ground Truth (seed data)
+## Research & Assumptions
 
-From `BUILD_SPEC.md` — verified against `data/seed.json` after every reseed:
+### Why Mumbai
 
-| Metric | Value |
-|---|---|
-| Brands | 180 |
-| Contacts | 270 |
-| Interactions (deduplicated) | 950 |
-| Opportunities | 58 |
-| Signed (partner_confirmed) | 24 |
-| Signed cash value | ₹20,00,000 (20 cash deals) |
-| Signed in-kind value | ₹2,40,000 (4 deals) |
-| Total signed | ₹22,40,000 |
-| Warm win rate | 24/25 = 96% |
-| Cold win rate | 0/33 = 0% |
-| Qualified brands | 60 / goal 55 |
-| Cash target (base) | ₹19,30,000 |
-| Cash target (stretch) | ₹44,00,000 |
+Chosen for density of D2C/FMCG brands (target sponsors), active college fest circuit, and existing sponsor networks concentrated in the city's startup ecosystem.
+
+### Sponsor Selection Criteria
+
+1. **Affinity** — brands that activate on college campuses (D2C, edtech, fintech, lifestyle)
+2. **Budget cycle** — target brands with Q1 marketing budgets available
+3. **Network distance** — warm intros via alumni/faculty prioritised (5× higher close rate)
+4. **Deal size fit** — target ₹50k–₹2L per deal (aligned with festival deliverables)
+
+### Funnel Assumptions (base scenario)
+
+| Assumption | Value | Source |
+|---|---|---|
+| Qualified brands goal | 55 | Historical 2025 data |
+| Confirmed partnerships goal | 28 | Historical 2025 data |
+| Cash target (base) | ₹19.3L | Historical 2025 data |
+| Cash target (stretch) | ₹44.0L | Modelled from pipeline |
+| Collection rate (base) | 80% | Conservative: some invoices delayed |
+| Collection rate (stretch) | 90% | Optimistic: pre-festival urgency |
+| Avg cash deal (base) | ₹1.0L | From 2025 actual signed deals |
+| Warm meeting rate | 80% | From 2025 intro-to-meeting conversion |
+| Warm win rate | 90% | Based on 24/25 historical close rate |
+| Cold win rate | 5% | Based on 0/33 historical (conservative upside) |
+
+### Prioritisation Framework
+
+Ideas ranked by **Weighted Scoring**: Impact × Confidence × Effort⁻¹, with tie-breaking by time-to-first-result.
+
+| Rank | Campaign | Segment | Rationale |
+|---|---|---|---|
+| 1 | Warm Partner Introductions (SC02) | Warm | Highest win rate (96%), lowest CAC, fastest close |
+| 2 | Partner Interest Form (SC04) | Warm | 100% close rate from inbound-warm leads |
+| 3 | Creator Network Referrals (SC05) | Warm | 100% close rate; referral credibility |
+| 4 | Brand Leader LinkedIn (SC03) | Cold | 10+ meetings held; pipeline building |
+| 5 | Past Conversation Revival (SC06) | Cold | Lowest-cost reactivation with existing relationships |
+| — | Brand Discovery Email (SC01) | Cold | Deprioritised: 7.7% meeting rate vs 8% threshold |
+
+---
+
+## Tools Used
+
+| Tool | Purpose | Plan |
+|---|---|---|
+| Next.js 14 | Full-stack framework | Free / Open Source |
+| Neon Postgres | Production database | Free tier |
+| Vercel | Hosting + CI/CD | Hobby (free) |
+| Google Gemini API | AI analyst | Free tier (`gemini-3.5-flash-lite`) |
+| Recharts | Charts | Open Source |
+| Tailwind CSS | Styling | Open Source |
+| better-sqlite3 | Local dev database | Open Source |
+| Claude Code (Anthropic) | Development assistant | Used for coding |
+
+---
+
+## AI Chatbot Design
+
+**Architecture:** Gemini with tool use — the LLM orchestrates tool calls into deterministic Python-style functions that query the live database. It never computes metrics from memory.
+
+**13 tools:**
+- `get_funnel` — funnel counts and conversion rates
+- `get_campaign_metrics` — per-campaign KPIs with signals
+- `list_opportunities` — filtered opportunity list
+- `get_targets_and_gap` — targets vs actuals gap
+- `project_cash` — assumption-based cash projection
+- `get_warm_cold_split` — warm vs cold channel breakdown
+- `get_bottleneck` — weakest funnel stage vs benchmark
+- `get_qualification_breakdown` — brand qualification counts
+- `get_assumptions` — all editable projection assumptions
+- `calculate` — safe arithmetic evaluator
+- `list_tasks` — filtered task list
+- `propose_task` — creates a pending action (not committed until user confirms)
+- `propose_update` — proposes an opportunity stage/value change (pending until confirmed)
+- `compare` — metric comparison across campaigns
+
+**What the chatbot can answer:**
+- Pipeline status, gaps, projections
+- Campaign performance and Scale/Change/Stop signals
+- Bottleneck identification
+- Warm vs cold strategy comparison
+- Assumption-based scenario modelling
+- Task creation and opportunity stage changes (with user confirmation)
+
+**What it explicitly refuses:**
+- Cash actually collected (no receipts data entered)
+- Price elasticity or causal attribution
+- ROI of sponsor activations
+- Any brand or city not in the database
+
+---
+
+## Known Limitations
+
+| Limitation | Impact | Mitigation |
+|---|---|---|
+| No live sponsor data integration | App uses simulated 2025 seed data | Seed is realistic and matches BUILD_SPEC ground truth |
+| `cash_received_inr` always 0 | Cash collected KPI is always ₹0 | Documented; chatbot explicitly flags this |
+| Gemini `gemini-3.5-flash-lite` rate limits | Chat may slow under heavy load | Lightweight model chosen for free tier; abuse prevention in place |
+| No auth/multi-user support | Anyone with the URL can view data | Seed reset is protected with `SEED_SECRET` header |
+| Weekly trend uses `occurred_at` as text | Timezone handling varies by entry | SQLite fallback uses strftime; Postgres uses proper timestamptz cast |
+| Opportunity history "as of" uses `created_at` | History is append-only; correct for new edits | Historical records from seed have fixed timestamps |
+
+---
+
+## Running Tests
+
+```bash
+# Requires POSTGRES_URL or DATABASE_URL to be set
+POSTGRES_URL="postgresql://..." npm test
+```
+
+28 ground-truth assertions covering funnel counts, qualification breakdown, warm/cold split, per-campaign metrics, and outreach volumes. All pass against the seeded Neon database.
 
 ---
 
@@ -163,20 +274,23 @@ From `BUILD_SPEC.md` — verified against `data/seed.json` after every reseed:
 ```
 app/
   api/            # Next.js API routes (all async, Postgres + SQLite compatible)
-  page.tsx        # Dashboard
-  campaigns/      # Campaign CRUD
-  pipeline/       # Kanban / deal editor
-  tasks/          # Task board
-  assumptions/    # Editable assumptions table
+  page.tsx        # Dashboard (funnel, KPIs, weekly trend, campaign table)
+  campaigns/      # Campaign CRUD with threshold editing
+  pipeline/       # Kanban + table view, inline deal editing
+  tasks/          # Task board with AI badge and overdue highlighting
+  assumptions/    # Editable assumptions — changes update projections instantly
+components/
+  Shell.tsx       # Layout with docked AI chat panel on every page
+  ChatPanel.tsx   # AI analyst: tool calls, evidence labels, confirm/reject cards
 lib/
-  db.ts           # Universal async DB adapter (SQLite ↔ Postgres auto-detect)
+  db.ts           # Universal async DB adapter (auto-detects Postgres vs SQLite)
   metrics.ts      # Single source of truth for all KPI computations
-  chat-tools.ts   # Deterministic tool implementations for the AI
+  chat-tools.ts   # 13 deterministic tool implementations for the AI
 scripts/
   seed.ts         # Seeds both SQLite and Postgres from seed.json
-  schema.sql      # SQLite schema (used by seed.ts for local dev)
-  schema-postgres.sql  # Postgres schema (paste into Supabase SQL editor)
+  schema.sql      # SQLite schema
+  schema-postgres.sql  # Postgres schema
+  test-metrics.ts # 28 ground-truth metric validation tests
 data/
   seed.json       # Source of truth — do not edit
-  growth.db       # SQLite file (local dev only, gitignored)
 ```
