@@ -1,6 +1,6 @@
 # Growth Center — CampusFest Sponsorship
 
-**Live URL:** https://campusfest-growth-ruddy.vercel.app
+**Live URL:** https://campusfest-growth-ruddy.vercel.app &nbsp;|&nbsp; **GitHub:** https://github.com/hrishikeshlal2226/-campusfest-growth
 
 Submission for RISA Labs Growth APM Assignment — Challenge B (Sponsorship Growth).
 
