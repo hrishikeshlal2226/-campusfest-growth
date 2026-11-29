@@ -11,6 +11,9 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const exists = await dbQueryOne('SELECT id FROM opportunities WHERE id=?', [id]);
+  if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
   const body = await req.json();
   const now = new Date().toISOString();
 

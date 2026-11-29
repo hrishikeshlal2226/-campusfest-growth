@@ -10,6 +10,9 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const exists = await dbQueryOne('SELECT id FROM campaigns WHERE id=?', [id]);
+  if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
   const body = await req.json();
   const allowed = ['name','channel','segment','owner_id','objective','budget_inr','planned_start','planned_end','status','idea_rank','scale_rule','change_rule','stop_rule'];
   const fields = Object.keys(body).filter(k => allowed.includes(k));
@@ -21,6 +24,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
 export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const exists = await dbQueryOne('SELECT id FROM campaigns WHERE id=?', [id]);
+  if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   await dbRun('DELETE FROM campaigns WHERE id=?', [id]);
   return NextResponse.json({ ok: true });
 }
