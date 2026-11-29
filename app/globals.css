@@ -1,22 +1,172 @@
 @import "tailwindcss";
 
-:root {
-  --background: #030712;
-  --foreground: #f9fafb;
+/* ───────────────────────── Liquid Obsidian tokens ───────────────────────── */
+@theme {
+  --color-obsidian: #171B1A;
+  --color-forest: #263A31;
+  --color-forest-hover: #2F4A3E;
+  --color-champagne: #C5AE7C;
+  --color-champagne-deep: #8C7647;
+  --color-ivory: #F4F0E8;
+  --color-stone: #E6E0D5;
+  --color-line: #E3DCCF;
+  --color-line-strong: #D2C9B8;
+  --color-graphite: #343936;
+  --color-muted: #85877F;
+  --color-paper: #FBFAF6;
+
+  --color-success: #54866A;
+  --color-success-ink: #3E6650;
+  --color-warning: #C69A52;
+  --color-warning-ink: #876325;
+  --color-critical: #C76D66;
+  --color-critical-ink: #A24D47;
+  --color-info: #718FA8;
+  --color-info-ink: #4E6C85;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Inter var", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  --shadow-card: 0 1px 2px rgba(23, 27, 26, 0.04), 0 0 0 1px rgba(23, 27, 26, 0.0);
+  --shadow-lift: 0 1px 2px rgba(23, 27, 26, 0.05), 0 8px 24px -12px rgba(23, 27, 26, 0.14);
+
+  --animate-fade-in: gc-fade-in 160ms ease-out both;
+  --animate-rise-in: gc-rise-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-slide-in: gc-slide-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+
+  @keyframes gc-fade-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes gc-rise-in { from { opacity: 0; transform: translateY(8px) scale(0.985) } to { opacity: 1; transform: none } }
+  @keyframes gc-slide-in { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
 }
+
+/* ───────────────────────── Base ───────────────────────── */
+html { color-scheme: light; }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  background-color: var(--color-ivory);
+  /* Very faint ambient light so the glass layers have depth to refract. */
+  background-image:
+    radial-gradient(1200px 600px at 0% -10%, rgba(38, 58, 49, 0.06), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(197, 174, 124, 0.08), transparent 60%);
+  background-attachment: fixed;
+  color: var(--color-obsidian);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11" 1, "ss01" 1;
+  letter-spacing: -0.003em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
-/* Markdown in chat */
-.chat-message h3 { font-size: 1rem; font-weight: 600; margin: .5rem 0 .25rem; }
-.chat-message ul { list-style: disc; padding-left: 1.25rem; }
-.chat-message ol { list-style: decimal; padding-left: 1.25rem; }
-.chat-message strong { font-weight: 700; }
-.chat-message code { background: #1f2937; padding: .1rem .3rem; border-radius: .25rem; font-size: .85em; }
-.chat-message pre { background: #1f2937; padding: .75rem; border-radius: .375rem; overflow-x: auto; margin: .5rem 0; }
-.chat-message p { margin: .4rem 0; }
-.chat-message blockquote { border-left: 3px solid #4b5563; padding-left: .75rem; color: #9ca3af; }
+::selection { background: rgba(197, 174, 124, 0.35); color: var(--color-obsidian); }
+
+:focus-visible {
+  outline: 2px solid rgba(38, 58, 49, 0.55);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.tnum { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+/* Slim, quiet scrollbars */
+* { scrollbar-width: thin; scrollbar-color: rgba(52, 57, 54, 0.22) transparent; }
+.scroll-dark { scrollbar-color: rgba(244, 240, 232, 0.18) transparent; }
+
+/* ───────────────────────── Liquid Glass ─────────────────────────
+   Used only for floating chrome: top bar, AI assistant, drawer, modals, menus, toasts. */
+.glass {
+  background: rgba(251, 250, 246, 0.68);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(23, 27, 26, 0.03),
+    0 1px 1px rgba(23, 27, 26, 0.03),
+    0 16px 40px -18px rgba(23, 27, 26, 0.22);
+}
+
+/* Higher-opacity glass for content-bearing overlays (modals, assistant) — readability first. */
+.glass-strong {
+  background: rgba(251, 250, 246, 0.86);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 1px 2px rgba(23, 27, 26, 0.04),
+    0 28px 64px -24px rgba(23, 27, 26, 0.32);
+}
+
+/* Glass bar: hairline bottom edge only. */
+.glass-bar {
+  background: rgba(244, 240, 232, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  border-bottom: 1px solid rgba(23, 27, 26, 0.06);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.glass-dark {
+  background: rgba(23, 27, 26, 0.78);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 24px 56px -20px rgba(0, 0, 0, 0.5);
+  color: var(--color-ivory);
+}
+
+/* Subtle specular edge — a single highlight line along the top of a glass layer. */
+.glass-edge { position: relative; }
+.glass-edge::before {
+  content: "";
+  position: absolute; inset: 0 0 auto 0; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95) 30%, rgba(255, 255, 255, 0.95) 70%, transparent);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* Fallbacks: no backdrop-filter support, or the user asked for less transparency. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass, .glass-strong { background: var(--color-paper); }
+  .glass-bar { background: var(--color-ivory); }
+  .glass-dark { background: #1C2120; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .glass-strong { background: var(--color-paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass-bar { background: var(--color-ivory); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass-dark { background: #1C2120; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Date/number inputs: keep native pickers but match the palette. */
+input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.55; cursor: pointer; }
+input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
+
+/* ───────────────────────── Recharts ───────────────────────── */
+.recharts-cartesian-axis-tick-value { font-family: var(--font-sans); }
+.recharts-tooltip-wrapper { outline: none; }
+
+/* ───────────────────────── Assistant markdown ───────────────────────── */
+.chat-message { line-height: 1.55; }
+.chat-message h3, .chat-message h4 { font-size: 0.875rem; font-weight: 600; margin: 0.65rem 0 0.25rem; color: var(--color-obsidian); letter-spacing: -0.01em; }
+.chat-message ul { list-style: disc; padding-left: 1.1rem; margin: 0.35rem 0; }
+.chat-message ol { list-style: decimal; padding-left: 1.1rem; }
+.chat-message li { margin: 0.15rem 0; }
+.chat-message li::marker { color: var(--color-champagne); }
+.chat-message strong { font-weight: 600; color: var(--color-obsidian); }
+.chat-message em { color: var(--color-graphite); }
+.chat-message code { background: var(--color-stone); padding: 0.1rem 0.35rem; border-radius: 0.3rem; font-size: 0.8em; font-family: var(--font-mono); }
+.chat-message pre { background: var(--color-stone); padding: 0.75rem; border-radius: 0.5rem; overflow-x: auto; margin: 0.5rem 0; }
+.chat-message p { margin: 0.35rem 0; }
+.chat-message p:first-child { margin-top: 0; }
+.chat-message p:last-child { margin-bottom: 0; }
+.chat-message blockquote { border-left: 2px solid var(--color-champagne); padding-left: 0.75rem; color: var(--color-graphite); }

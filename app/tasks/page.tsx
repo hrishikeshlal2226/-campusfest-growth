@@ -1,6 +1,9 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Shell from '@/components/Shell';
+import { CalendarDays, ListChecks, Megaphone, Plus, Sparkles, Trash2, User } from 'lucide-react';
+import { api, errorMessage, jsonBody, toast, useDataChanged, useLoader } from '@/components/client';
+import { Badge, Button, Card, EmptyState, ErrorBanner, Field, InlineError, Input, Modal, PageHeader, Select, Skeleton, Textarea, cx, useConfirm, type Tone } from '@/components/ui';
 
 interface Task {
   id: string; title: string; description: string; campaign_id: string | null;
@@ -13,13 +16,10 @@ interface Task {
 interface TeamMember { id: string; name: string; }
 interface Campaign { id: string; name: string; }
 
-const STATUS_COLORS: Record<string, string> = {
-  todo: 'bg-gray-800 text-gray-300',
-  doing: 'bg-blue-900/60 text-blue-300',
-  done: 'bg-green-900/60 text-green-300',
-};
-const PRIORITY_COLORS: Record<string, string> = {
-  low: 'text-gray-500', medium: 'text-yellow-500', high: 'text-red-400',
+const STATUS_TONE: Record<string, Tone> = { todo: 'neutral', doing: 'info', done: 'success' };
+const STATUS_LABEL: Record<string, string> = { todo: 'To do', doing: 'Doing', done: 'Done' };
+const PRIORITY: Record<string, { tone: Tone; label: string }> = {
+  low: { tone: 'outline', label: 'Low' }, medium: { tone: 'warning', label: 'Medium' }, high: { tone: 'critical', label: 'High' },
 };
 
 function isOverdue(due: string | null) {
@@ -27,146 +27,188 @@ function isOverdue(due: string | null) {
   return new Date(due) < new Date();
 }
 
+async function loadAll(filterStatus: string, filterOwner: string) {
+  const qs = [filterStatus && `status=${filterStatus}`, filterOwner && `owner_id=${filterOwner}`].filter(Boolean).join('&');
+  const [tasks, team, campaigns] = await Promise.all([
+    api<Task[]>(`/api/tasks${qs ? '?' + qs : ''}`),
+    api<TeamMember[]>('/api/team'),
+    api<Campaign[]>('/api/campaigns'),
+  ]);
+  return { tasks, team, campaigns };
+}
+
+const EMPTY_FORM: Partial<Task> = { status: 'todo', priority: 'medium' };
+
 export default function Tasks() {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [team, setTeam] = useState<TeamMember[]>([]);
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState<Partial<Task>>({ status: 'todo', priority: 'medium' });
   const [filterStatus, setFilterStatus] = useState('');
   const [filterOwner, setFilterOwner] = useState('');
+  const { data, error, loading, initialLoading, reload } = useLoader(() => loadAll(filterStatus, filterOwner), [filterStatus, filterOwner]);
+  useDataChanged(reload);
+  const tasks = data?.tasks ?? [];
+  const team = data?.team ?? [];
+  const campaigns = data?.campaigns ?? [];
 
-  const load = async () => {
-    const qs = [filterStatus && `status=${filterStatus}`, filterOwner && `owner_id=${filterOwner}`].filter(Boolean).join('&');
-    const [tRes, tmRes, cRes] = await Promise.all([
-      fetch(`/api/tasks${qs ? '?' + qs : ''}`).then(r => r.json()),
-      fetch('/api/team').then(r => r.json()),
-      fetch('/api/campaigns').then(r => r.json()),
-    ]);
-    setTasks(tRes); setTeam(tmRes); setCampaigns(cRes);
-  };
-  useEffect(() => { load(); }, [filterStatus, filterOwner]);
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState<Partial<Task>>(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirm, confirmDialog] = useConfirm();
 
   const updateTask = async (id: string, patch: Partial<Task>) => {
-    await fetch(`/api/tasks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
-    load();
+    setBusy(id);
+    try {
+      await api(`/api/tasks/${id}`, jsonBody('PATCH', patch));
+      if (patch.status) toast(`Marked as ${STATUS_LABEL[patch.status].toLowerCase()}`);
+    } catch (e) { toast(`Update failed: ${errorMessage(e)}`, 'error'); }
+    finally { setBusy(null); reload(); }
   };
+
+  const closeForm = () => { setCreating(false); setForm(EMPTY_FORM); setFormError(null); };
 
   const createTask = async () => {
-    if (!form.title) return;
-    await fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
-    setCreating(false); setForm({ status: 'todo', priority: 'medium' }); load();
+    if (!form.title?.trim()) { setFormError('Title is required.'); return; }
+    setSaving(true); setFormError(null);
+    try {
+      await api('/api/tasks', jsonBody('POST', form));
+      toast('Task created');
+      closeForm(); reload();
+    } catch (e) { setFormError(errorMessage(e)); }
+    finally { setSaving(false); }
   };
 
-  const del = async (id: string) => {
-    if (!confirm('Delete task?')) return;
-    await fetch(`/api/tasks/${id}`, { method: 'DELETE' }); load();
+  const del = async (t: Task) => {
+    const ok = await confirm({ title: 'Delete task?', description: <>“{t.title}” will be permanently removed.</>, confirmLabel: 'Delete task', destructive: true });
+    if (!ok) return;
+    setBusy(t.id);
+    try {
+      await api(`/api/tasks/${t.id}`, { method: 'DELETE' });
+      toast('Task deleted');
+    } catch (e) { toast(`Delete failed: ${errorMessage(e)}`, 'error'); }
+    finally { setBusy(null); reload(); }
   };
 
   const aiTasks = tasks.filter(t => t.created_by === 'ai');
-  const todo = tasks.filter(t => t.status === 'todo');
-  const doing = tasks.filter(t => t.status === 'doing');
-  const done = tasks.filter(t => t.status === 'done');
+  const overdue = tasks.filter(t => isOverdue(t.due_date) && t.status !== 'done').length;
+  const filtered = !!(filterStatus || filterOwner);
 
   return (
     <Shell>
-      <div className="max-w-5xl mx-auto space-y-5">
-        <div className="flex items-center justify-between flex-wrap gap-3">
-          <div>
-            <h1 className="text-xl font-bold text-white">Tasks</h1>
-            <p className="text-xs text-gray-500 mt-0.5">{tasks.length} total · {aiTasks.length} from AI · {tasks.filter(t => isOverdue(t.due_date) && t.status !== 'done').length} overdue</p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-gray-300">
+      {confirmDialog}
+      <div className="mx-auto max-w-[1040px] space-y-6">
+        <PageHeader
+          eyebrow="Execution"
+          title="Tasks"
+          description={initialLoading ? 'Loading tasks…' : <><span className="tnum">{tasks.length}</span> total · <span className="tnum">{aiTasks.length}</span> from AI · <span className={cx('tnum', overdue > 0 && 'text-critical-ink')}>{overdue} overdue</span>{filtered && ' · filtered'}</>}
+          actions={<>
+            <Select size="sm" value={filterStatus} onChange={e => setFilterStatus(e.target.value)} aria-label="Filter by status" className="w-32">
               <option value="">All status</option>
-              <option value="todo">todo</option><option value="doing">doing</option><option value="done">done</option>
-            </select>
-            <select value={filterOwner} onChange={e => setFilterOwner(e.target.value)} className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-gray-300">
+              <option value="todo">To do</option><option value="doing">Doing</option><option value="done">Done</option>
+            </Select>
+            <Select size="sm" value={filterOwner} onChange={e => setFilterOwner(e.target.value)} aria-label="Filter by owner" className="w-36">
               <option value="">All owners</option>
               {team.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-            <button onClick={() => { setCreating(true); setForm({ status: 'todo', priority: 'medium' }); }}
-              className="text-xs px-3 py-1.5 bg-indigo-700 hover:bg-indigo-600 rounded text-white font-medium">+ New Task</button>
-          </div>
-        </div>
+            </Select>
+            <Button variant="primary" icon={<Plus className="size-3.5" />} onClick={() => { setCreating(true); setForm(EMPTY_FORM); setFormError(null); }}>New task</Button>
+          </>}
+        />
 
-        {creating && (
-          <div className="bg-gray-900 rounded-lg border border-gray-800 p-4 space-y-3">
-            <div className="text-sm font-semibold text-gray-300">New Task</div>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-              <div className="col-span-2">
-                <label className="text-xs text-gray-500 block mb-1">Title</label>
-                <input value={form.title ?? ''} onChange={e => setForm({ ...form, title: e.target.value })} className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-indigo-500" />
-              </div>
-              <div>
-                <label className="text-xs text-gray-500 block mb-1">Owner</label>
-                <select value={form.owner_id ?? ''} onChange={e => setForm({ ...form, owner_id: e.target.value })} className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200">
+        {error && <ErrorBanner message={error} onRetry={reload} />}
+
+        <Modal
+          open={creating}
+          onClose={closeForm}
+          title="New task"
+          description="Assign an owner and due date so it shows up in the right queue."
+          footer={<>
+            <Button variant="secondary" onClick={closeForm}>Cancel</Button>
+            <Button variant="primary" loading={saving} onClick={createTask}>Create task</Button>
+          </>}
+        >
+          <div className="space-y-4">
+            <InlineError message={formError} />
+            <Field label="Title" required><Input value={form.title ?? ''} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="e.g. Follow up with shortlisted brands" /></Field>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Owner">
+                <Select value={form.owner_id ?? ''} onChange={e => setForm({ ...form, owner_id: e.target.value })}>
                   <option value="">—</option>
                   {team.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs text-gray-500 block mb-1">Due Date</label>
-                <input type="date" value={form.due_date ?? ''} onChange={e => setForm({ ...form, due_date: e.target.value })} className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none" />
-              </div>
-              <div>
-                <label className="text-xs text-gray-500 block mb-1">Priority</label>
-                <select value={form.priority ?? 'medium'} onChange={e => setForm({ ...form, priority: e.target.value })} className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200">
+                </Select>
+              </Field>
+              <Field label="Due date"><Input type="date" value={form.due_date ?? ''} onChange={e => setForm({ ...form, due_date: e.target.value })} /></Field>
+              <Field label="Priority">
+                <Select value={form.priority ?? 'medium'} onChange={e => setForm({ ...form, priority: e.target.value })}>
                   <option value="low">low</option><option value="medium">medium</option><option value="high">high</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-xs text-gray-500 block mb-1">Campaign</label>
-                <select value={form.campaign_id ?? ''} onChange={e => setForm({ ...form, campaign_id: e.target.value })} className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200">
+                </Select>
+              </Field>
+              <Field label="Campaign">
+                <Select value={form.campaign_id ?? ''} onChange={e => setForm({ ...form, campaign_id: e.target.value })}>
                   <option value="">—</option>
                   {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </div>
+                </Select>
+              </Field>
             </div>
-            <div>
-              <label className="text-xs text-gray-500 block mb-1">Description</label>
-              <textarea value={form.description ?? ''} onChange={e => setForm({ ...form, description: e.target.value })} rows={2} className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none resize-none" />
-            </div>
-            <div className="flex gap-2">
-              <button onClick={createTask} className="text-xs px-3 py-1.5 bg-indigo-700 hover:bg-indigo-600 rounded text-white font-medium">Create</button>
-              <button onClick={() => { setCreating(false); setForm({ status: 'todo', priority: 'medium' }); }} className="text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 rounded text-gray-400">Cancel</button>
-            </div>
+            <Field label="Description"><Textarea rows={3} value={form.description ?? ''} onChange={e => setForm({ ...form, description: e.target.value })} /></Field>
           </div>
-        )}
+        </Modal>
 
-        {/* Task list */}
-        <div className="space-y-2">
-          {tasks.length === 0 && <div className="text-gray-600 text-sm">No tasks yet. Create one or ask the AI Analyst to propose one.</div>}
-          {tasks.map(t => (
-            <div key={t.id} className={`bg-gray-900 rounded-lg border p-3 ${isOverdue(t.due_date) && t.status !== 'done' ? 'border-red-800' : 'border-gray-800'}`}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className={`font-medium text-sm ${t.status === 'done' ? 'line-through text-gray-500' : 'text-white'}`}>{t.title}</span>
-                    {t.created_by === 'ai' && <span className="px-1.5 py-0.5 bg-purple-900/60 text-purple-300 rounded text-xs">AI</span>}
-                    {isOverdue(t.due_date) && t.status !== 'done' && <span className="px-1.5 py-0.5 bg-red-900/60 text-red-300 rounded text-xs">Overdue</span>}
-                    <span className={`px-1.5 py-0.5 rounded text-xs ${STATUS_COLORS[t.status]}`}>{t.status}</span>
-                    <span className={`text-xs font-semibold ${PRIORITY_COLORS[t.priority] || 'text-gray-500'}`}>{t.priority}</span>
+        {initialLoading ? (
+          <div className="space-y-2">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-20 rounded-xl" />)}</div>
+        ) : tasks.length === 0 && !error ? (
+          <Card>
+            <EmptyState
+              icon={<ListChecks className="size-4" />}
+              title={filtered ? 'No tasks match these filters' : 'No tasks yet'}
+              description={filtered ? 'Try another status or owner.' : 'Create one or ask the AI Analyst to propose one.'}
+              action={filtered ? <Button onClick={() => { setFilterStatus(''); setFilterOwner(''); }}>Clear filters</Button> : undefined}
+            />
+          </Card>
+        ) : (
+          <Card className={cx('divide-y divide-line overflow-hidden transition-opacity', loading && 'opacity-70')}>
+            {tasks.map(t => {
+              const late = isOverdue(t.due_date) && t.status !== 'done';
+              const prio = PRIORITY[t.priority];
+              return (
+                <div key={t.id} className={cx('relative flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-paper sm:flex-row sm:items-start', busy === t.id && 'opacity-60')}>
+                  {late && <span className="absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full bg-critical" aria-hidden />}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={cx('mr-1 text-[14px] font-medium tracking-[-0.01em]', t.status === 'done' ? 'text-muted line-through decoration-muted/50' : 'text-obsidian')}>{t.title}</span>
+                      {t.created_by === 'ai' && <Badge tone="champagne"><Sparkles className="size-2.5" aria-hidden />AI</Badge>}
+                      {late && <Badge tone="critical" dot>Overdue</Badge>}
+                      {prio ? <Badge tone={prio.tone}>{prio.label}</Badge> : <Badge tone="outline">{t.priority}</Badge>}
+                    </div>
+                    {t.description && <p className="mt-1 text-[13px] leading-relaxed text-graphite">{t.description}</p>}
+                    {t.source_insight && (
+                      <p className="mt-2 border-l-2 border-champagne/70 pl-2.5 text-xs italic leading-relaxed text-champagne-deep">AI insight: {t.source_insight}</p>
+                    )}
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                      {t.owner_name && <span className="inline-flex items-center gap-1"><User className="size-3" aria-hidden />{t.owner_name}</span>}
+                      {t.due_date && <span className={cx('inline-flex items-center gap-1 tnum', late && 'text-critical-ink')}><CalendarDays className="size-3" aria-hidden />Due {t.due_date.slice(0, 10)}</span>}
+                      {t.campaign_name && <span className="inline-flex items-center gap-1"><Megaphone className="size-3" aria-hidden />{t.campaign_name}</span>}
+                    </div>
                   </div>
-                  {t.description && <div className="text-xs text-gray-400 mt-1">{t.description}</div>}
-                  {t.source_insight && <div className="text-xs text-purple-400 mt-1 italic">AI insight: {t.source_insight}</div>}
-                  <div className="flex gap-3 mt-1 text-xs text-gray-600 flex-wrap">
-                    {t.owner_name && <span>Owner: {t.owner_name}</span>}
-                    {t.due_date && <span>Due: {t.due_date.slice(0, 10)}</span>}
-                    {t.campaign_name && <span>Campaign: {t.campaign_name}</span>}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Badge tone={STATUS_TONE[t.status]} dot className="hidden sm:inline-flex">{STATUS_LABEL[t.status]}</Badge>
+                    <Select
+                      size="sm"
+                      value={t.status}
+                      disabled={busy === t.id}
+                      onChange={e => updateTask(t.id, { status: e.target.value as Task['status'] })}
+                      aria-label={`Status for ${t.title}`}
+                      className="w-28"
+                    >
+                      <option value="todo">To do</option><option value="doing">Doing</option><option value="done">Done</option>
+                    </Select>
+                    <Button size="icon-sm" variant="ghost" className="size-8 hover:bg-critical/[.08] hover:text-critical-ink" onClick={() => del(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>
+                      <Trash2 className="size-3.5" />
+                    </Button>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <select value={t.status} onChange={e => updateTask(t.id, { status: e.target.value as Task['status'] })}
-                    className="bg-gray-800 border border-gray-700 rounded px-1.5 py-0.5 text-xs text-gray-300">
-                    <option value="todo">todo</option><option value="doing">doing</option><option value="done">done</option>
-                  </select>
-                  <button onClick={() => del(t.id)} className="text-xs px-2 py-0.5 bg-gray-800 hover:bg-red-900 rounded text-gray-500">×</button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+              );
+            })}
+          </Card>
+        )}
       </div>
     </Shell>
   );
